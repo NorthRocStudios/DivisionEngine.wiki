@@ -40,8 +40,8 @@ The clipmap is a pragmatic middle ground between a dense grid and a full sparse
 voxel octree. An SVO would remove more empty storage, but dynamic node updates,
 neighbour stitching, and GPU pointer traversal are substantially more complex;
 the toroidal regular grids already give world stability, incremental updates,
-and LOD with a much smaller implementation surface. Sparse brick allocation per
-level remains a possible future optimization.
+and LOD with a much smaller implementation surface. Each level is stored as a
+regular grid; there is no sparse brick allocation.
 
 The voxel path currently supports the core material, lighting, shadow,
 reflection, and single-object refraction features. Refraction is a single-object

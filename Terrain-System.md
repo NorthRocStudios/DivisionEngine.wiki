@@ -138,10 +138,10 @@ filtering, erosion and quadtree settings) and appear in the Add menu as
   which is interpolated with the Hermite value basis in X); the remaining combing is
   most visible where LOD rings meet and is still being investigated.
 - The infinite quadtree is a camera-centred cut with fixed power-of-two rings rather
-  than a per-node screen-space error metric; occlusion culling and a sparse node set
-  are future work.
-- Terrain overhangs and caves are not supported by a height field; the planned 3D
-  overhang work in the Trello board would need an additional volume layer.
+  than a per-node screen-space error metric; there is no occlusion culling or sparse
+  node set.
+- Terrain overhangs and caves are not supported by a height field; representing them
+  would need an additional volume layer.
 - Non-uniform terrain scaling and pitch/roll rotation are not handled specially; use
   uniform scale and yaw-only rotation.
 - The terrain sampler is inlined into the raymarcher, so the optimized SDF shader
