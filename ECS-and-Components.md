@@ -40,7 +40,7 @@ public class BobSystem : SystemBase
         float t = TimeSystem.TimeF;
         foreach (var (id, transform) in W.QueryData<Transform>())
         {
-            if (!W.HasComponent<Bob>(id)) continue;
+            if (!W.HasComponent<Bob>(id) || !W.IsEntityEnabled(id)) continue;
             transform.position = new float3(transform.position.x, 0.5f + math.sin(t) * 0.25f, transform.position.z);
         }
     }
@@ -51,8 +51,8 @@ Callbacks and order:
 
 | Callback | When |
 | --- | --- |
-| `AppStart` | Once per application |
-| `Awake` | When the world starts |
+| `AppStart` | Once per application and system type; not repeated when the world is replaced |
+| `Awake` | When the world starts (again for systems registered after a script reload) |
 | `EditorUpdate` | Editor only; runs while stopped and while playing |
 | `Update` | Every simulation frame |
 | `FixedUpdate` | Every simulation frame, immediately after `Update` |
@@ -60,7 +60,26 @@ Callbacks and order:
 | `Unload` | World stops or is replaced |
 | `AppExit` | Application exits |
 
-`Priority` sorts callbacks; lower numbers run first. Built-in systems use priorities to keep useful order: `TerrainSystem` runs at -100, `AudioSystem` at 100 (after transforms move), and `InputSystemUpdateSystem` at 1000.
+`Priority` sorts callbacks; lower numbers run first. Built-in systems use priorities to keep useful order: `TerrainSystem` runs at -100, `AudioSystem` at 100 (after transforms move), and `InputSystemUpdateSystem` at 1000. A system that throws is logged and skipped for that call; the rest of the world keeps running, and the error is recorded in its `RuntimeStats` (visible in the Systems window). Systems that fail to construct are reported through `World.SystemLoadErrors`.
+
+## Turning entities off
+
+`Enabled` is an opt-in component that switches an entity off without deleting it:
+
+```csharp
+W.AddComponent(id, new Enabled(false));   // hidden, unlit and silent
+bool on = W.IsEntityEnabled(id);          // true unless the component says false
+```
+
+A disabled entity keeps all of its components and data. While it is off:
+
+- `SDFRenderSystem` skips it, so it is not rendered and does not contribute a shape.
+- Its lights are not gathered into the light buffer.
+- Its `Camera`, `PostProcessing`, `Environment` and `VolumetricFog` components are ignored.
+- `AudioSystem` stops/starts its voices as the state changes.
+- `TerrainSystem` treats its terrain as absent.
+
+Entities without the component are enabled, so worlds authored before `Enabled` existed behave exactly as they did. The editor exposes the same toggle in the World window's eye button, the Properties header checkbox and the component's own field row; all three write one undoable `ModifyFieldCommand`.
 
 ## Built-in components
 
@@ -68,12 +87,13 @@ Callbacks and order:
 
 | Component | Purpose | Key fields (defaults) |
 | --- | --- | --- |
-| `Transform` | Position, rotation, scale | `position (0,0,0)`, `rotation` quaternion identity, `scaling (1,1,1)`; read-only `Forward/Right/Up` |
+| `Transform` | Position, rotation, scale | `position (0,0,0)`, `rotation` quaternion identity, `scaling (1,1,1)`; read-only `Forward/Back/Up/Down/Left/Right` |
 | `Name` | Display name used by the World window | `name` |
+| `Enabled` | Switches the entity on or off | `isEnabled true` |
 | `Player` | Marks a camera as player-controlled | `movementSpeed 4`, `mouseSensitivity 2`, `sprintMultiplier 2` |
 | `EditorCamera` | Marker for the editor's own camera | `movementSpeed 10`, `mouseSensitivity 2`, `sprintMultiplier 2` |
-| `Camera` | Render settings for a camera | FOV 75, near 0.01, far 10000, ray steps, AA, denoise (see [Cameras and Post Processing](Cameras-and-Post-Processing)) |
-| `Environment` | Sky, ambient, sun, clouds, wind | `skyType`, colors, `ambientStrength 0.15`, atmosphere and cloud fields (see [Lighting and Environment](Lighting-and-Environment)) |
+| `Camera` | Render settings for a camera | FOV 75, near 0.01, far 10000, ray steps, CTSS AA, denoise (see [Cameras and Post Processing](Cameras-and-Post-Processing)) |
+| `Environment` | Sky, ambient, sun, clouds, wind | `skyType Solid`, colors, `ambientStrength 0.15`, atmosphere and cloud fields (see [Lighting and Environment](Lighting-and-Environment)) |
 
 ### SDF shapes
 
@@ -91,20 +111,22 @@ Callbacks and order:
 | `SDFMandelbulb` | `power 8`, `iterations 6`, `bailout 2` |
 | `SDFMengerSponge` | `size 1`, `holeScale 3`, `iterations 4` |
 | `SDFMandelbox` | `scale -1.5`, `minRadius 0.5`, `foldLimit 1`, `iterations 8` |
-| `SDFTerrain` | Fixed or infinite height-field terrain (see [Terrain System](Terrain-System)) |
+| `SDFTerrain` | Height-field terrain, fixed or infinite (see [Terrain System](Terrain-System)) |
 
-Every SDF object in a world is combined with a hard minimum, which is a union. Overlapping shapes merge; there is no subtraction, intersection or smooth-blend component in the current editor. Build more complex forms by composing shapes visually.
+Every SDF object in a world is combined with a hard minimum, which is a union. Overlapping shapes merge; there is no subtraction, intersection or smooth-blend component in the world renderer. Build more complex forms by composing shapes visually, or by authoring them as a DSDF graph in the [Geometry Editor](Geometry-Editor) (a preview workflow; node graphs do not yet contribute geometry to the rendered scene).
 
 ### Materials and effects
 
 | Component | Purpose |
 | --- | --- |
 | `SDFMaterial` | Albedo, metallic, roughness, IOR, AO, reflection budget, texture maps (see [Materials and Textures](Materials-and-Textures)) |
+| `SDFTerrainMaterial` | Three-layer ground/cliff/snow terrain material and grass fields |
 | `Shadows` | Cast/receive shadows; hard, soft, colored or caustic style |
 | `Reflections` | Enable reflection rays, reflection shadows, bounce count |
 | `Refractions` | Enable refraction, absorption color, recursion limits |
-| `VolumetricFog` | Density, color, absorption, scattering and anisotropy |
-| `PostProcessing` | Per-camera vignette, blur, bloom, DOF, ACES, chromatic aberration and color grading |
+| `VolumetricFog` | Density, color, absorption, scattering and anisotropy (uploaded to the GPU, not yet sampled by a shader) |
+| `PostProcessing` | Per-camera vignette, blur, bloom, DOF, ACES, curves, chromatic aberration and color grading |
+| `CustomPostProcessComponent` | Base class for project-defined post effects (see [Custom Post-Process Effects](Custom-Post-Process-Effects)) |
 
 ### Lights
 
@@ -137,11 +159,11 @@ See [Audio](Audio).
 | Environment | `Environment` |
 | Directional / Point / Area Light | `Transform` + the light component |
 | SDF primitives | `Transform`, the primitive, `SDFMaterial`, `Shadows` |
-| SDF fractals | Same, plus a uniform scale of 1.75 |
-| Terrain | `Transform`, `SDFTerrain`, `SDFMaterial`, `Shadows` |
-| Audio Source / Listener | `Transform` + the audio component |
+| SDF fractals (World window only) | Same, plus a uniform scale of 1.75 |
+| Terrain | `Transform`, `SDFTerrain`, `SDFTerrainMaterial`, `Shadows` |
+| Audio Source / Listener | `Transform` + the audio component (World window **Audio** submenu) |
 
-These are the same `DefaultEntities` helpers the Add menu uses, so every preset is undoable.
+These are the same `DefaultEntities` helpers the Add menu uses, so every preset is undoable and selects the new entity. Every preset also adds a `Name`. None of them adds an `Enabled` component; add it from the Add Component menu when an entity should be switchable.
 
 ## Queries
 
@@ -161,7 +183,7 @@ foreach (var (id, transform, camera, post) in W.QueryData<Transform, Camera, Pos
 }
 ```
 
-Multi-type queries return only entities that have every requested component. Results are snapshots, so adding/removing entities during iteration does not invalidate the loop. The order is unspecified.
+Multi-type queries return only entities that have every requested component. Results are snapshots, so adding/removing entities during iteration does not invalidate the loop. The order is unspecified. Queries do not filter disabled entities: the renderer, audio and terrain systems test `W.IsEntityEnabled(id)` themselves, and gameplay systems should do the same when an entity can be switched off.
 
 ## Component field rules
 
@@ -177,7 +199,7 @@ public class Spin : IComponent
 }
 ```
 
-Use `[Header]`, `[Range]`, `[Tooltip]`, `[Color]`, `[Rotation]`, `[Multiline]`, `[DisplayName]` and `[HideInEditor]` to shape the Properties window. `[NonSerialized]` keeps a field out of the save file. See [Components API](Components-API) for the full table and the serialization format.
+Use `[Header]`, `[Foldout]`/`[EndFoldout]`, `[Range]`, `[Tooltip]`, `[Color]`, `[Rotation]`, `[Multiline]`, `[DisplayName]` and `[HideInEditor]` to shape the Properties window. `[NonSerialized]` keeps a field out of the save file. `Curve` fields get a thumbnail and a popup editor; see [Animation Curves](Animation-Curves). See [Components API](Components-API) for the full attribute table and the serialization format.
 
 ## Worlds, cloning and play mode
 

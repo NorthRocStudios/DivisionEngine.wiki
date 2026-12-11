@@ -1,5 +1,7 @@
 Lighting has three parts: light components, the `Environment` component that supplies sky/ambient/sun, and per-object effect components that decide which objects cast and receive light. All of them are ordinary ECS components, so everything here is editable in the Properties window and undoable.
 
+An entity with an `Enabled` component set to false contributes nothing: its lights are skipped in the light upload, and its `Environment`, `VolumetricFog`, camera and post-processing components are ignored. See [SDF Modeling](SDF-Modeling#switching-an-entity-off) for the full list of what a switched-off entity skips.
+
 ## Lights
 
 | Component | Fields | Direction / position |
@@ -10,7 +12,7 @@ Lighting has three parts: light components, the `Environment` component that sup
 
 `intensity` uses one convention across point and area lights: it is the irradiance the light delivers at one world unit. Replacing a point light with an area light of equal intensity and color therefore keeps the overall brightness and changes only the shadow and highlight shape.
 
-The first directional light in the world supplies `mainLightDir`, which the sky and atmosphere shading use as the sun direction. A scene with no lights gets a zero-intensity magenta directional light injected to keep the shader valid.
+The first enabled directional light in the world supplies `mainLightDir`, which the sky and atmosphere shading use as the sun direction. A scene with no lights gets a zero-intensity magenta directional light injected to keep the shader valid; because that fallback light is directional with an identity rotation, it also points the sun along -Z.
 
 Area lights are covered in detail, including their shadow algorithm and measured accuracy, on [Area Lights](Area-Lights).
 
@@ -31,16 +33,16 @@ Style behavior:
 
 - **Hard** - binary occlusion.
 - **Soft** - a smoothstep penumbra over `penumbraDistance`.
-- **Colored** - translucent objects tint the shadow using their refraction absorption color instead of fully blocking light. This is what gives colored glass colored shadows.
+- **Colored** - translucent objects tint the shadow using their refraction `absorptionColor` and `absorptionDistance` instead of fully blocking light. This is what gives colored glass colored shadows.
 - **Caustic** - adds the caustic transmission term for refractive objects.
 
-Shadow rays stop at the light. Point lights use their radius as the reach; directional lights use the maximum scene distance. Self-shadowing is skipped per object except for terrain, which marches its own SDF so mountains occlude themselves.
+Shadow rays stop at the light. A point light passes the hit-to-light distance as the ray's reach and skips the shadow entirely when the receiver is more than twice its radius away; a directional light marches to each caster's own `maxDistance` (default 100). Self-shadowing is skipped per object except for terrain, which marches its own SDF so mountains occlude themselves.
 
 Ambient occlusion is separate from shadows: it samples the second-closest object within `ambientRange`, shaped by `ambientFalloff`, and is configured on `SDFMaterial`. Because it excludes the object itself by design, a single object cannot AO itself; terrain adds its own ridge-based self-occlusion.
 
 ## Environment
 
-`Environment` is a world-level component. Only the first Environment in the world is uploaded, so keep one per scene.
+`Environment` is a world-level component. Only the first enabled Environment in the world is uploaded, so keep one per scene.
 
 | Group | Fields |
 | --- | --- |
@@ -56,18 +58,18 @@ Ambient occlusion is separate from shadows: it samples the second-closest object
 
 Sky types:
 
-- **Solid** - flat `skyColor`.
-- **Gradient** - vertical blend through the three colors.
-- **HDRI** - equirectangular/cubemap texture sampled by direction, multiplied by `skyIntensity`.
+- **Solid** - flat `skyColor` times `skyIntensity`, plus a small Rayleigh-style glow towards the sun.
+- **Gradient** - vertical blend through the three colors with a horizon glow, times `skyIntensity`.
+- **HDRI** - equirectangular/cross/cubemap texture sampled by direction, multiplied by `skyIntensity`.
 - **Procedural** - physically based atmosphere plus a sun disc and cloud layer; the atmosphere, sun and cloud fields drive it.
 
-A sun disc and halo are added on top of solid, gradient and HDRI skies from the main light direction; the procedural sky computes its own sun from the same sun fields. The first directional light in the world supplies the main light direction; if there is no directional light the shader uses a default direction.
+A sun disc and halo are added on top of solid, gradient and HDRI skies from the main light direction; the procedural sky computes its own sun from the same sun fields. `skyIntensity` scales solid, gradient and HDRI skies only: the procedural sky's brightness comes from `sunIntensity` and `atmosphereExposure`.
 
 Ambient light is derived from `skyColor` and `ambientStrength` for every sky type, so switching to an HDRI sky changes the background and reflections but not the ambient term.
 
 ## Fog
 
-`VolumetricFog` adds distance fog with a Henyey-Greenstein phase function.
+The `VolumetricFog` component and its `SDFWorldDTO` fields exist, and `SDFRenderSystem` uploads the first fog component in the world, but **the current exact and voxel shaders do not sample the fog fields**. Setting the fields has no visible effect yet.
 
 | Field | Default | Meaning |
 | --- | --- | --- |
@@ -77,7 +79,7 @@ Ambient light is derived from `skyColor` and `ambientStrength` for every sky typ
 | `scattering` | 0.5 | Light scattered into the view |
 | `anisotropy` | 0.6 | -1 back scatter, 0 isotropic, 1 forward scatter |
 
-Only the first fog component in the world is used. Fog is not volumetric light shafts: it does not shadow or scatter from area lights as a participating medium, and clouds are a sky-layer effect rather than world-space volumes.
+Only the first enabled fog component in the world is uploaded. Fog is not volumetric light shafts: it does not shadow or scatter from area lights as a participating medium, and clouds are a sky-layer effect rather than world-space volumes.
 
 ## Reflections and refractions
 
@@ -86,9 +88,9 @@ These effect components are per object and feed the material-aware denoiser:
 | Component | Fields | Meaning |
 | --- | --- | --- |
 | `Reflections` | `hasReflections`, `reflectionShadows`, `rayStepsFalloff 3`, `maxBounces 2` | Enable reflection rays, reflection shadows and per-bounce step budget |
-| `Refractions` | `hasRefractions`, `absorptionColor`, `maxRaySteps 196`, `maxRecursionTraces 4` | Enable refractive transmission and tint |
+| `Refractions` | `hasRefractions`, `absorptionColor` (white, alpha 0.1), `absorptionDistance 1`, `maxRaySteps 196`, `maxRecursionTraces 4` | Enable refractive transmission and tint |
 
-Reflections are stochastic (one ray per sample); the camera's denoiser and temporal accumulation clean them. Refractions are traced deterministically for the first surface, then optionally through further refractive objects, with `absorptionColor` giving the glass its inner tint.
+Reflections are stochastic (one ray per sample); the camera's denoiser and temporal accumulation clean them. Refractions are traced deterministically for the first surface, then optionally through further refractive objects, with `absorptionColor` and `absorptionDistance` giving the glass its inner tint: the Beer-Lambert transmittance is `absorptionColor ^ (thickness × alpha / absorptionDistance)`, so a larger distance makes the glass clearer and a bigger alpha makes it denser.
 
 ## Lighting recipes
 
@@ -117,8 +119,9 @@ Reflections are stochastic (one ray per sample); the camera's denoiser and tempo
 
 - One Environment and one fog component are used per world.
 - Only point, directional and area lights exist; spot lights are not implemented.
+- `VolumetricFog` is uploaded but not sampled by either SDF shader.
 - Ambient occlusion approximates occlusion with the second-closest object, so objects do not self-occlude (terrain excepted).
 - Area light shadows are approximated by the minimal tangent cone search; very large emitters in concave corners are the known weak case (see [Area Lights](Area-Lights)).
-- The voxel clipmap path simplifies lighting: area lights become point lights and some material features are skipped.
+- The voxel clipmap path simplifies lighting: area lights become point lights at the emitter centre, every `shadowStyle` uses the same penumbra march, and normal maps are ignored.
 
 See [Cameras and Post Processing](Cameras-and-Post-Processing) for tonemapping, bloom and depth of field, and [Rendering Pipeline](Rendering-Pipeline) for how lights become `SDFLightDTO`s.

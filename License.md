@@ -1,27 +1,45 @@
-Division Engine is free and open-source software licensed under **GNU General Public License v3.0 (GPL 3.0)**
+Division Engine is free and open-source software licensed under the **MIT License**.
 
-## You May:
-- Use it for any purpose (commercial or non-commercial)
-- Modify it to fit your needs
-- Distribute copies to others
-- Sell it (but see requirements below)
+## You may
 
-## You Must:
-- Include the original copyright notice
-- State significant changes you make
-- Disclose source when you distribute
-- License derivatives under GPL 3.0
+- Use it for any purpose, commercial or non-commercial.
+- Modify it, including for a closed-source product.
+- Distribute copies, including inside a closed-source game or tool.
+- Sell software built with it.
 
-## Commercial Use
+## You must
 
-Yes, you can use Division Engine commercially! The engine is free for any use.
+- Include the original copyright notice and the permission notice in copies of the
+  engine or substantial portions of it.
+- Keep the MIT notice intact in files you redistribute.
 
-*The only requirement*: If you distribute a modified version of the engine itself (not your game assets or code), those modifications must be shared under GPL 3.0.
+There is no requirement to publish your game's source, and no copyleft obligation on
+your own code. The engine can be used in a proprietary product.
 
-## What About the Planned Marketplace?
+## One exception: terrain erosion filter
 
-In the future there will be a Division Engine marketplace, completely separate with its own terms. The engine remains free and GPL-licensed. The marketplace will be where creators can buy/sell assets, projects, etc. with revenue supporting ongoing development.
+`DivisionEngine.Core/Rendering/Terrain/TerrainRendering.cs` contains code derived from
+Rune Skovbo Johansen's **Advanced Terrain Erosion Filter** (Phacelle noise and the
+erosion filter). Those portions remain under the **Mozilla Public License 2.0** and are
+not relicensed by the project. The rest of that file, and the rest of Division Engine,
+is MIT. Attribution and the exact files are listed in `THIRD_PARTY_NOTICES.md` in the
+source repository.
 
-**In short:** You can build anything with Division Engine - free games, commercial games, modded versions - as long as any distributed version (including modified versions) remains under GPL 3.0 with source code available.
+If you modify the MPL-2.0 portions, the MPL requires you to make those specific files
+available under MPL-2.0 when you distribute them. The rest of your project is
+unaffected.
 
-*Full license terms are available in [LICENSE.txt](https://github.com/NorthRocStudios/DivisionEngine/blob/master/LICENSE.txt)*
+## Third-party components
+
+Division Engine ships with third-party libraries, each under its own license:
+Avalonia UI, Silk.NET, SkiaSharp, CommunityToolkit.Mvvm, ReactiveUI, Material.Icons,
+Roslyn, NVorbis, System.Management, the Inter typeface and DivisionCompute/DivisionMath.
+See `THIRD_PARTY_NOTICES.md` for the versions and licenses.
+
+## Names
+
+The MIT license does not grant trademark rights. If you fork the engine, do not use the
+NorthRoc Studios or Division Engine names to promote your fork.
+
+Full terms: [LICENSE](https://github.com/NorthRocStudios/DivisionEngine/blob/master/LICENSE)
+and [THIRD_PARTY_NOTICES.md](https://github.com/NorthRocStudios/DivisionEngine/blob/master/THIRD_PARTY_NOTICES.md).
